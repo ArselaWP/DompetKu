@@ -29,9 +29,12 @@ COPY . .
 RUN composer install --no-interaction --prefer-dist --no-progress
 
 RUN cp .env.example .env \
-    && php artisan key:generate \
-    && php artisan test
+    && php artisan key:generate
 
+# Test TIDAK dijalankan saat docker build.
+# Jenkins menjalankannya lewat "docker run", lalu laporan JUnit XML
+# dibaca JUnit plugin dan ditampilkan di halaman build (Test Result).
+CMD ["php", "artisan", "test", "--log-junit", "storage/logs/junit.xml"]
 
 # =========================
 # APPLICATION STAGE
