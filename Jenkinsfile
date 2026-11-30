@@ -94,7 +94,7 @@ pipeline {
       steps {
         bat 'docker compose pull app'
         bat 'docker compose up -d --wait db'
-        bat 'docker compose run --rm --no-build app php artisan migrate --force'
+        bat 'docker compose run --rm --pull never app php artisan migrate --force'
       }
     }
 
