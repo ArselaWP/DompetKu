@@ -26,24 +26,23 @@ pipeline {
 
     stage('Test') {
       steps {
-        // 1) Siapkan image test (dependency + kode, tanpa menjalankan test saat build)
-        bat 'docker build --target test -t dompetku-test:%BUILD_NUMBER% .'
-
         script {
-          // 2) Jalankan PHPUnit di dalam container, hasilnya laporan JUnit XML
-          def status = bat(returnStatus: true,
-            script: 'docker run --name dompetku-test-%BUILD_NUMBER% dompetku-test:%BUILD_NUMBER%')
+          // 1) Build target test: Dockerfile (bagian Container) menjalankan PHPUnit saat build
+          //    dengan php artisan test --log-junit. Build gagal = ada test yang gagal.
+          def status = bat(returnStatus: true, script: 'docker build --target test -t dompetku-test:%BUILD_NUMBER% .')
 
-          // 3) Ambil laporan dari container ke workspace Jenkins
+          // 2) Test lolos -> ambil laporan JUnit XML dari image test untuk plugin JUnit
           bat 'if not exist test-results mkdir test-results'
-          bat(returnStatus: true,
-            script: 'docker cp dompetku-test-%BUILD_NUMBER%:/var/www/html/storage/logs/junit.xml test-results\\junit.xml')
-          bat(returnStatus: true, script: 'docker rm -f dompetku-test-%BUILD_NUMBER%')
-          bat(returnStatus: true, script: 'docker rmi dompetku-test:%BUILD_NUMBER%')   // bersihkan image test agar disk tidak penuh
+          if (status == 0) {
+            bat 'docker create --name dompetku-test-%BUILD_NUMBER% dompetku-test:%BUILD_NUMBER%'
+            bat(returnStatus: true, script: 'docker cp dompetku-test-%BUILD_NUMBER%:/var/www/html/storage/logs/junit.xml test-results\\junit.xml')
+            bat(returnStatus: true, script: 'docker rm -f dompetku-test-%BUILD_NUMBER%')
+            bat(returnStatus: true, script: 'docker rmi dompetku-test:%BUILD_NUMBER%') // bersihkan image test agar disk tidak penuh
+          }
 
-          // 4) Quality gate: test gagal -> pipeline berhenti di sini
+          // 3) Quality gate: test gagal -> pipeline berhenti di sini, image tidak dibuat
           if (status != 0) {
-            error "PHPUnit gagal (exit code ${status}). Lihat tab Tests / Test Result."
+            error "Test gagal saat docker build --target test (exit code ${status}). Lihat Console Output untuk test yang gagal."
           }
         }
       }
@@ -57,7 +56,7 @@ pipeline {
 
     stage('Build Image') {
       steps {
-        bat 'docker build --target app -t %IMAGE%:%TAG% -t %IMAGE%:latest .'
+        bat 'docker build --target production -t %IMAGE%:%TAG% -t %IMAGE%:latest .'
       }
     }
 
