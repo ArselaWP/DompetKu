@@ -2,6 +2,9 @@
 services:
 
   app:
+    # Image hasil pipeline dari Docker Hub (dipakai saat deploy)
+    image: mustikaningrum/dompetku:latest
+
     build:
       context: .
       target: app
