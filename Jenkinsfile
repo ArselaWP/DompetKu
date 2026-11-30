@@ -39,6 +39,7 @@ pipeline {
           bat(returnStatus: true,
             script: 'docker cp dompetku-test-%BUILD_NUMBER%:/var/www/html/storage/logs/junit.xml test-results\\junit.xml')
           bat(returnStatus: true, script: 'docker rm -f dompetku-test-%BUILD_NUMBER%')
+          bat(returnStatus: true, script: 'docker rmi dompetku-test:%BUILD_NUMBER%')   // bersihkan image test agar disk tidak penuh
 
           // 4) Quality gate: test gagal -> pipeline berhenti di sini
           if (status != 0) {
