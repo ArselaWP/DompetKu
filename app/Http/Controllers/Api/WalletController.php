@@ -104,7 +104,7 @@ class WalletController extends Controller
         ], 200);
     }
 
-    // Transfer antar-wallet
+    // Transfer antar-wallet dengan daily limit dan idempotency
     public function transfer(Request $request)
     {
         $request->validate([
@@ -112,10 +112,25 @@ class WalletController extends Controller
             'amount' => 'required|integer|min:1',
         ]);
 
-        $user = Auth::user();
+        $idempotencyKey = $request->header('Idempotency-Key');
 
-        $result = DB::transaction(function () use ($user, $request) {
-            $senderWalletId = Wallet::where('user_id', $user->id)->value('id');
+        if (!$idempotencyKey || strlen($idempotencyKey) > 100) {
+            return response()->json([
+                'message' => 'Header Idempotency-Key wajib diisi (maksimal 100 karakter)'
+            ], 422);
+        }
+
+        $user = Auth::user();
+        $dailyLimit = 2000000;
+
+        $result = DB::transaction(function () use (
+            $user,
+            $request,
+            $dailyLimit,
+            $idempotencyKey
+        ) {
+            $senderWalletId = Wallet::where('user_id', $user->id)
+                ->value('id');
 
             if (!$senderWalletId) {
                 return 'invalid';
@@ -136,6 +151,38 @@ class WalletController extends Controller
                 return 'invalid';
             }
 
+            // Cek Idempotency Key
+            $existingTransaction = Transaction::where(
+                'idempotency_key',
+                $idempotencyKey
+            )->first();
+
+            if ($existingTransaction) {
+                if (
+                    $existingTransaction->wallet_id != $sender->id ||
+                    $existingTransaction->related_wallet_id != $receiver->id ||
+                    $existingTransaction->amount != $request->amount
+                ) {
+                    return 'key_conflict';
+                }
+
+                return 'duplicate';
+            }
+
+            // Cek total transfer keluar hari ini
+            $todayTransfer = Transaction::where('wallet_id', $sender->id)
+                ->where('type', 'transfer')
+                ->whereBetween('created_at', [
+                    now()->startOfDay(),
+                    now()->endOfDay()
+                ])
+                ->sum('amount');
+
+            if ($todayTransfer + $request->amount > $dailyLimit) {
+                return 'limit';
+            }
+
+            // Cek saldo pengirim
             if ($sender->balance < $request->amount) {
                 return 'insufficient';
             }
@@ -143,9 +190,11 @@ class WalletController extends Controller
             $senderBefore = $sender->balance;
             $receiverBefore = $receiver->balance;
 
+            // Update saldo kedua wallet
             $sender->decrement('balance', $request->amount);
             $receiver->increment('balance', $request->amount);
 
+            // Catatan transaksi pengirim
             Transaction::create([
                 'wallet_id' => $sender->id,
                 'related_wallet_id' => $receiver->id,
@@ -155,8 +204,22 @@ class WalletController extends Controller
                 'balance_after' => $senderBefore - $request->amount,
                 'related_balance_before' => $receiverBefore,
                 'related_balance_after' => $receiverBefore + $request->amount,
-                'idempotency_key' => (string) Str::uuid(),
-                'description' => 'Transfer saldo',
+                'idempotency_key' => $idempotencyKey,
+                'description' => 'Transfer keluar',
+            ]);
+
+            // Catatan transaksi penerima
+            Transaction::create([
+                'wallet_id' => $receiver->id,
+                'related_wallet_id' => $sender->id,
+                'type' => 'transfer_in',
+                'amount' => $request->amount,
+                'balance_before' => $receiverBefore,
+                'balance_after' => $receiverBefore + $request->amount,
+                'related_balance_before' => $senderBefore,
+                'related_balance_after' => $senderBefore - $request->amount,
+                'idempotency_key' => null,
+                'description' => 'Transfer masuk',
             ]);
 
             return 'success';
@@ -174,8 +237,54 @@ class WalletController extends Controller
             ], 422);
         }
 
+        if ($result === 'limit') {
+            return response()->json([
+                'message' => 'Limit transfer harian Rp2.000.000 telah terlampaui'
+            ], 422);
+        }
+
+        if ($result === 'key_conflict') {
+            return response()->json([
+                'message' => 'Idempotency-Key sudah digunakan untuk request berbeda'
+            ], 409);
+        }
+
+        if ($result === 'duplicate') {
+            return response()->json([
+                'message' => 'Transfer sudah diproses sebelumnya'
+            ], 200);
+        }
+
         return response()->json([
             'message' => 'Transfer berhasil'
+        ], 200);
+    }
+
+    // Riwayat Transaksi Wallet
+    public function transactions($id)
+    {
+        $user = Auth::user();
+
+        $wallet = Wallet::where('id', $id)
+            ->where('user_id', $user->id)
+            ->first();
+
+        if (!$wallet) {
+            return response()->json([
+                'message' => 'Wallet tidak ditemukan'
+            ], 404);
+        }
+
+        $transactions = Transaction::where('wallet_id', $wallet->id)
+            ->orderBy('created_at', 'desc')
+            ->paginate(10);
+
+        return response()->json([
+            'message' => 'Riwayat transaksi berhasil diambil',
+            'data' => [
+                'wallet_id' => $wallet->id,
+                'transactions' => $transactions
+            ]
         ], 200);
     }
 }
