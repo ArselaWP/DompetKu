@@ -7,7 +7,7 @@ services:
 
     build:
       context: .
-      target: app
+      target: production
 
     container_name: dompetku-app
     restart: unless-stopped
