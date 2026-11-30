@@ -13,12 +13,20 @@ pipeline {
     timestamps()
   }
 
+  parameters {
+    booleanParam(name: 'DEMO_GAGAL', defaultValue: false,
+      description: 'Centang = simulasi bug: pengecekan saldo transfer dimatikan, test aturan bisnis QA harus gagal dan deploy diblok. Kosongkan = jalan normal sampai deploy.')
+  }
+
   stages {
     stage('Checkout') {
       steps {
         checkout scm
         script {
           env.TAG = bat(script: '@git rev-parse --short HEAD', returnStdout: true).trim()
+          if (params.DEMO_GAGAL) {
+            currentBuild.description = 'Demo gagal-pulih: bug saldo disuntikkan (harus gagal)'
+          }
         }
         echo "Commit: ${env.TAG}"
       }
@@ -27,6 +35,20 @@ pipeline {
     stage('Test') {
       steps {
         script {
+          // 0) Demo gagal-pulih (parameter DEMO_GAGAL): matikan pengecekan saldo HANYA di workspace Jenkins.
+          //    Repo GitHub tidak berubah; checkout di build berikutnya mengembalikan kode asli.
+          //    Test aturan bisnis QA (WalletBusinessRuleTest) harus menangkap bug ini.
+          if (params.DEMO_GAGAL) {
+            powershell '''
+              $f = 'app/Http/Controllers/Api/WalletController.php'
+              $src = [IO.File]::ReadAllText($f)
+              $old = 'if ($sender->balance < $request->amount)'
+              if (-not $src.Contains($old)) { throw 'Baris pengecekan saldo tidak ditemukan' }
+              [IO.File]::WriteAllText($f, $src.Replace($old, 'if (false /* DEMO_GAGAL: cek saldo dimatikan */)'))
+              Write-Host 'DEMO_GAGAL: pengecekan saldo transfer dinonaktifkan di workspace Jenkins'
+            '''
+          }
+
           // 1) Build target test: Dockerfile (bagian Container) menjalankan PHPUnit saat build
           //    dengan php artisan test --log-junit. Build gagal = ada test yang gagal.
           def status = bat(returnStatus: true, script: 'docker build --target test -t dompetku-test:%BUILD_NUMBER% .')
