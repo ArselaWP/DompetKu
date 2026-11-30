@@ -183,9 +183,10 @@ class WalletController extends Controller
             }
 
             // Cek saldo pengirim
-            if ($sender->balance < $request->amount) {
-                return 'insufficient';
-            }
+            // [UJI GAGAL-PULIH] pengecekan saldo sengaja dinonaktifkan
+            // if ($sender->balance < $request->amount) {
+                // return 'insufficient';
+            // }
 
             $senderBefore = $sender->balance;
             $receiverBefore = $receiver->balance;
