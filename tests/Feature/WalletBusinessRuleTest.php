@@ -13,13 +13,28 @@ class WalletBusinessRuleTest extends TestCase
 {
     use RefreshDatabase;
 
-    /** Buat user + wallet dengan saldo tertentu */
+    // Transfer wajib PIN, jadi user uji dianggap sudah membuat PIN di halaman Profil.
+    private const PIN = '123456';
+
+    /** Buat user (sudah punya PIN) + wallet dengan saldo tertentu */
     private function userWithWallet(int $balance): array
     {
-        $user = User::factory()->create();
+        $user = User::factory()->create(['pin' => self::PIN]);
         $wallet = Wallet::forceCreate(['user_id' => $user->id, 'balance' => $balance]);
 
         return [$user, $wallet];
+    }
+
+    /** Kirim transfer; $pin null berarti field pin tidak dikirim sama sekali */
+    private function transfer(Wallet $to, int $amount, string $key, ?string $pin = self::PIN)
+    {
+        $body = ['to_wallet_id' => $to->id, 'amount' => $amount];
+
+        if ($pin !== null) {
+            $body['pin'] = $pin;
+        }
+
+        return $this->postJson('/api/wallets/transfer', $body, ['Idempotency-Key' => $key]);
     }
 
     /** AB3: top-up di bawah Rp1.000 ditolak dan saldo tidak berubah */
@@ -29,7 +44,8 @@ class WalletBusinessRuleTest extends TestCase
         Sanctum::actingAs($user);
 
         $this->postJson('/api/wallets/topup', ['amount' => 500])
-             ->assertStatus(422);
+             ->assertStatus(422)
+             ->assertJsonValidationErrors('amount');
 
         $this->assertEquals(0, $wallet->fresh()->balance);
     }
@@ -52,18 +68,17 @@ class WalletBusinessRuleTest extends TestCase
         ]);
     }
 
-    /** AB1 + AB2: transfer melebihi saldo ditolak, saldo kedua wallet tidak berubah */
+    /** AB1 + AB2: transfer melebihi saldo (PIN benar) ditolak karena saldo, saldo kedua wallet tidak berubah */
     public function test_transfer_melebihi_saldo_ditolak_dan_saldo_tidak_berubah(): void
     {
         [$sender, $senderWallet] = $this->userWithWallet(10000);
         [, $receiverWallet] = $this->userWithWallet(0);
         Sanctum::actingAs($sender);
 
-        $this->postJson('/api/wallets/transfer', [
-            'to_wallet_id' => $receiverWallet->id,
-            'amount' => 50000,
-        ], ['Idempotency-Key' => 'tes-saldo-kurang'])
-             ->assertStatus(422);
+        $this->transfer($receiverWallet, 50000, 'tes-saldo-kurang')
+             ->assertStatus(422)
+             ->assertJsonPath('message', 'Saldo tidak mencukupi')
+             ->assertJsonMissingValidationErrors(['pin', 'amount']);
 
         $this->assertEquals(10000, $senderWallet->fresh()->balance);
         $this->assertEquals(0, $receiverWallet->fresh()->balance);
@@ -77,14 +92,62 @@ class WalletBusinessRuleTest extends TestCase
         [, $receiverWallet] = $this->userWithWallet(0);
         Sanctum::actingAs($sender);
 
-        $this->postJson('/api/wallets/transfer', [
-            'to_wallet_id' => $receiverWallet->id,
-            'amount' => 3000,
-        ], ['Idempotency-Key' => 'tes-transfer-valid'])
-             ->assertOk();
+        $this->transfer($receiverWallet, 3000, 'tes-transfer-valid')
+             ->assertOk()
+             ->assertJsonPath('message', 'Transfer berhasil');
 
         $this->assertEquals(7000, $senderWallet->fresh()->balance);
         $this->assertEquals(3000, $receiverWallet->fresh()->balance);
+    }
+
+    /** Aturan bisnis: nominal transfer minimal Rp1.000 */
+    public function test_transfer_di_bawah_1000_ditolak(): void
+    {
+        [$sender, $senderWallet] = $this->userWithWallet(10000);
+        [, $receiverWallet] = $this->userWithWallet(0);
+        Sanctum::actingAs($sender);
+
+        $this->transfer($receiverWallet, 999, 'tes-transfer-kecil')
+             ->assertStatus(422)
+             ->assertJsonValidationErrors('amount');
+
+        $this->transfer($receiverWallet, 1000, 'tes-transfer-pas')
+             ->assertOk();
+
+        $this->assertEquals(9000, $senderWallet->fresh()->balance);
+        $this->assertEquals(1000, $receiverWallet->fresh()->balance);
+    }
+
+    /** PIN: transfer tanpa field pin ditolak, saldo tidak berubah */
+    public function test_transfer_tanpa_pin_ditolak(): void
+    {
+        [$sender, $senderWallet] = $this->userWithWallet(10000);
+        [, $receiverWallet] = $this->userWithWallet(0);
+        Sanctum::actingAs($sender);
+
+        $this->transfer($receiverWallet, 3000, 'tes-tanpa-pin', pin: null)
+             ->assertStatus(422)
+             ->assertJsonValidationErrors('pin');
+
+        $this->assertEquals(10000, $senderWallet->fresh()->balance);
+        $this->assertEquals(0, $receiverWallet->fresh()->balance);
+        $this->assertEquals(0, Transaction::where('type', 'transfer')->count());
+    }
+
+    /** PIN: transfer dengan PIN salah ditolak, saldo tidak berubah */
+    public function test_transfer_dengan_pin_salah_ditolak(): void
+    {
+        [$sender, $senderWallet] = $this->userWithWallet(10000);
+        [, $receiverWallet] = $this->userWithWallet(0);
+        Sanctum::actingAs($sender);
+
+        $this->transfer($receiverWallet, 3000, 'tes-pin-salah', pin: '000000')
+             ->assertStatus(422)
+             ->assertJsonPath('message', 'PIN salah. Sisa 4 percobaan');
+
+        $this->assertEquals(10000, $senderWallet->fresh()->balance);
+        $this->assertEquals(0, $receiverWallet->fresh()->balance);
+        $this->assertEquals(0, Transaction::where('type', 'transfer')->count());
     }
 
     /** AB4: total transfer harian lebih dari Rp2.000.000 ditolak */
@@ -94,18 +157,13 @@ class WalletBusinessRuleTest extends TestCase
         [, $receiverWallet] = $this->userWithWallet(0);
         Sanctum::actingAs($sender);
 
-        $this->postJson('/api/wallets/transfer', [
-            'to_wallet_id' => $receiverWallet->id,
-            'amount' => 1500000,
-        ], ['Idempotency-Key' => 'limit-1'])
+        $this->transfer($receiverWallet, 1500000, 'limit-1')
              ->assertOk();
 
         // total hari ini menjadi 2.100.000 -> harus ditolak
-        $this->postJson('/api/wallets/transfer', [
-            'to_wallet_id' => $receiverWallet->id,
-            'amount' => 600000,
-        ], ['Idempotency-Key' => 'limit-2'])
-             ->assertStatus(422);
+        $this->transfer($receiverWallet, 600000, 'limit-2')
+             ->assertStatus(422)
+             ->assertJsonPath('message', 'Batas transfer harian Rp2.000.000 terlampaui');
 
         $this->assertEquals(3500000, $senderWallet->fresh()->balance);
     }
@@ -117,11 +175,9 @@ class WalletBusinessRuleTest extends TestCase
         [, $receiverWallet] = $this->userWithWallet(0);
         Sanctum::actingAs($sender);
 
-        $data = ['to_wallet_id' => $receiverWallet->id, 'amount' => 20000];
-
-        $this->postJson('/api/wallets/transfer', $data, ['Idempotency-Key' => 'sama-123'])
+        $this->transfer($receiverWallet, 20000, 'sama-123')
              ->assertOk();
-        $this->postJson('/api/wallets/transfer', $data, ['Idempotency-Key' => 'sama-123'])
+        $this->transfer($receiverWallet, 20000, 'sama-123')
              ->assertOk();
 
         // saldo hanya berpindah SEKALI

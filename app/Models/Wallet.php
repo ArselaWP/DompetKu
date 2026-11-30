@@ -16,6 +16,7 @@ class Wallet extends Model
     {
         return [
             'balance' => 'integer',
+            'is_frozen' => 'boolean',
         ];
     }
 

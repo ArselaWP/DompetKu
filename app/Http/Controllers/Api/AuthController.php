@@ -6,30 +6,32 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\DB;
 
 class AuthController extends Controller
 {
-    // Register User
+    // Register User sekaligus dompet bersaldo Rp0
     public function register(Request $request)
     {
-        $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|email|unique:users,email',
-            'password' => 'required|string|min:8|confirmed',
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:255'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
+            'password' => ['required', 'string', 'min:8', 'max:72'],
         ]);
 
-        $user = User::create([
-            'name' => $validated['name'],
-            'email' => $validated['email'],
-            'password' => Hash::make($validated['password']),
-        ]);
+        [$user, $token] = DB::transaction(function () use ($data) {
+            $user = User::create($data);
+            $user->wallet()->create(['balance' => 0]);
+
+            return [$user, $user->createToken('auth_token')->plainTextToken];
+        });
 
         return response()->json([
             'message' => 'Registrasi berhasil',
             'data' => [
-                'user' => $user,
-            ]
+                'user' => $user->load('wallet'),
+                'token' => $token,
+            ],
         ], 201);
     }
 
@@ -48,6 +50,12 @@ class AuthController extends Controller
         }
 
         $user = Auth::user();
+
+        if (! $user->is_active) {
+            return response()->json([
+                'message' => 'Akun kamu dinonaktifkan. Hubungi admin.'
+            ], 403);
+        }
 
         $token = $user->createToken('auth_token')->plainTextToken;
 

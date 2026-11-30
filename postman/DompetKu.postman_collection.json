@@ -1,0 +1,477 @@
+{
+  "info": {
+    "name": "DompetKu API",
+    "description": "Koleksi uji API DompetKu (Laravel + Sanctum).\n\nJalankan folder secara berurutan dengan Collection Runner. Folder 1 membuat akun pengirim & penerima baru (email unik), membuat PIN, dan top up. Folder 3 menguji skenario PIN dan saldo pada transfer.\n\nUbah variabel base_url sesuai server (lokal: http://localhost:8000/api).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base_url", "value": "http://localhost:8000/api" },
+    { "key": "password", "value": "password123" },
+    { "key": "pin", "value": "123456" },
+    { "key": "wrong_pin", "value": "000000" },
+    { "key": "sender_email", "value": "" },
+    { "key": "receiver_email", "value": "" },
+    { "key": "token", "value": "" },
+    { "key": "wallet_id", "value": "" },
+    { "key": "receiver_wallet_id", "value": "" }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Setiap transfer/top up memakai Idempotency-Key baru kecuali request mengisinya sendiri.",
+          "pm.collectionVariables.set('idempotency_key', pm.variables.replaceIn('{{$guid}}'));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Persiapan Akun",
+      "item": [
+        {
+          "name": "Register Penerima",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('receiver_email', `penerima.${Date.now()}@dompetku.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "pm.collectionVariables.set('receiver_wallet_id', pm.response.json().data.user.wallet.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Penerima Uji\",\n  \"email\": \"{{receiver_email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/register"
+          }
+        },
+        {
+          "name": "Register Pengirim",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('sender_email', `pengirim.${Date.now()}@dompetku.test`);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 201', () => pm.response.to.have.status(201));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('Akun baru belum punya PIN', () => pm.expect(data.user.has_pin).to.eql(false));",
+                  "pm.collectionVariables.set('wallet_id', data.user.wallet.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Pengirim Uji\",\n  \"email\": \"{{sender_email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/register"
+          }
+        },
+        {
+          "name": "Login Pengirim",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.set('token', pm.response.json().data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{sender_email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/login"
+          }
+        },
+        {
+          "name": "Transfer Sebelum Buat PIN (ditolak 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Diminta membuat PIN dulu', () => pm.expect(pm.response.json().message).to.eql('Buat PIN transaksi dulu di halaman Profil'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_wallet_id\": {{receiver_wallet_id}},\n  \"amount\": 1000,\n  \"pin\": \"{{pin}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/transfer"
+          }
+        },
+        {
+          "name": "Buat PIN Transaksi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('PIN dibuat', () => pm.expect(pm.response.json().message).to.eql('PIN transaksi berhasil dibuat'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"{{password}}\",\n  \"pin\": \"{{pin}}\",\n  \"pin_confirmation\": \"{{pin}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/profile/pin",
+            "description": "Membuat (atau mengganti) PIN transaksi 6 digit. Wajib sebelum transfer. current_password = password akun."
+          }
+        },
+        {
+          "name": "Top Up Rp50.000",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Saldo menjadi 50.000', () => pm.expect(pm.response.json().data.balance_after).to.eql(50000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 50000\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/topup"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Profil & Saldo",
+      "item": [
+        {
+          "name": "Lihat Profil (cek has_pin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('has_pin true', () => pm.expect(pm.response.json().data.has_pin).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/profile"
+          }
+        },
+        {
+          "name": "Cek Saldo",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/wallets/{{wallet_id}}"
+          }
+        }
+      ]
+    },
+    {
+      "name": "3. Transfer (PIN & Saldo)",
+      "item": [
+        {
+          "name": "Transfer Tanpa PIN (ditolak 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Error validasi pada field pin', () => pm.expect(pm.response.json().errors).to.have.property('pin'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_wallet_id\": {{receiver_wallet_id}},\n  \"amount\": 10000\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/transfer"
+          }
+        },
+        {
+          "name": "Transfer PIN Salah (ditolak 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Pesan PIN salah', () => pm.expect(pm.response.json().message).to.include('PIN salah'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_wallet_id\": {{receiver_wallet_id}},\n  \"amount\": 10000,\n  \"pin\": \"{{wrong_pin}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/transfer",
+            "description": "Salah 5 kali berturut-turut membuat PIN terkunci 15 menit (HTTP 423)."
+          }
+        },
+        {
+          "name": "Transfer Melebihi Saldo, PIN Benar (ditolak 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Ditolak karena saldo, bukan PIN', () => pm.expect(pm.response.json().message).to.eql('Saldo tidak mencukupi'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_wallet_id\": {{receiver_wallet_id}},\n  \"amount\": 999999,\n  \"pin\": \"{{pin}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/transfer"
+          }
+        },
+        {
+          "name": "Transfer di Bawah Rp1.000 (ditolak 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Error validasi pada field amount', () => pm.expect(pm.response.json().errors).to.have.property('amount'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_wallet_id\": {{receiver_wallet_id}},\n  \"amount\": 999,\n  \"pin\": \"{{pin}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/transfer"
+          }
+        },
+        {
+          "name": "Transfer Valid Rp10.000",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('Saldo pengirim berkurang 10.000', () => pm.expect(data.balance_before - data.balance_after).to.eql(10000));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_wallet_id\": {{receiver_wallet_id}},\n  \"amount\": 10000,\n  \"pin\": \"{{pin}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/transfer"
+          }
+        },
+        {
+          "name": "Transfer Ulang dengan Idempotency-Key Sama (tidak diproses dua kali)",
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('idempotency_key', 'postman-idem-' + pm.collectionVariables.get('wallet_id'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const first = pm.collectionVariables.get('idem_first_tx');",
+                  "const id = pm.response.json().data.transaction_id;",
+                  "if (first) {",
+                  "  pm.test('Transaksi sama dengan request pertama', () => pm.expect(String(id)).to.eql(first));",
+                  "} else {",
+                  "  pm.collectionVariables.set('idem_first_tx', String(id));",
+                  "  postman.setNextRequest(pm.info.requestName);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"to_wallet_id\": {{receiver_wallet_id}},\n  \"amount\": 5000,\n  \"pin\": \"{{pin}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/transfer",
+            "description": "Di Collection Runner request ini otomatis dikirim dua kali dengan key yang sama; saldo hanya terpotong sekali."
+          }
+        },
+        {
+          "name": "Riwayat Transaksi",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.collectionVariables.unset('idem_first_tx');"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/transactions"
+          }
+        }
+      ]
+    }
+  ]
+}
