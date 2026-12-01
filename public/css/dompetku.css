@@ -173,6 +173,58 @@ input:focus { outline: 3px solid var(--mango); outline-offset: 0; border-color: 
 .pin-status { padding: 12px 16px; border-radius: 12px; background: var(--mango-soft); }
 .pin-status.ready { background: #dff1e8; color: var(--leaf); }
 
+/* Admin */
+.admin-head {
+    display: flex; justify-content: space-between; align-items: center; gap: 24px;
+    padding: 36px 40px; border-radius: 24px; background: var(--leaf); color: #fff;
+}
+.admin-head h1 { margin-top: 8px; color: var(--mango); font-size: clamp(2rem, 5vw, 3rem); font-weight: 800; }
+.admin-head .muted { color: #c5ddd3; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-top: 20px; }
+.stat { display: grid; gap: 2px; padding: 20px 22px; border: 1px solid var(--line); border-radius: 18px; background: #fff; }
+.stat span { color: var(--muted); font-weight: 600; }
+.stat strong { font: 800 1.75rem/1.2 var(--display); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.admin-panel { margin-top: 20px; }
+.admin-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; }
+.admin-tools .tabs { flex: 0 1 280px; margin: 0; }
+.admin-tools form { flex: 0 1 320px; display: block; }
+.table-wrap { overflow-x: auto; }
+.admin-table { width: 100%; min-width: 640px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.admin-table th { padding: 10px 12px; border-bottom: 1.5px solid var(--line); color: var(--muted); font-size: .875rem; font-weight: 600; text-align: left; white-space: nowrap; }
+.admin-table td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.admin-table tbody tr:hover { background: #fdf6e7; }
+.admin-table .num { white-space: nowrap; }
+.admin-table .who strong, .admin-table .who small { display: block; overflow-wrap: anywhere; }
+.admin-table .act { text-align: right; }
+.admin-table .act .link-button { min-height: 36px; }
+.badges { white-space: nowrap; }
+.badge { display: inline-block; margin: 2px 4px 2px 0; padding: 3px 10px; border-radius: 999px; font-size: .8125rem; font-weight: 700; }
+.badge.ok { background: #dff1e8; color: var(--leaf); }
+.badge.off { background: #fbe1da; color: var(--tomato); }
+.badge.admin { background: var(--mango-soft); color: #8a5a00; }
+.pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: 16px; color: var(--muted); font-size: .875rem; text-align: center; }
+.pager .button-quiet { border: 1px solid var(--line); }
+.pager .button-quiet:disabled { opacity: .45; cursor: default; background: #fff; }
+#admin-error { margin-bottom: 12px; }
+
+.check { display: flex; align-items: flex-start; gap: 12px; font-weight: 600; }
+.check input { flex: none; width: 22px; min-height: 22px; height: 22px; margin: 1px 0 0; padding: 0; accent-color: var(--leaf); }
+.check small { display: block; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 12px; }
+dialog .dialog-actions .button { width: auto; }
+dialog .dialog-actions .button-quiet { border: 1px solid var(--line); }
+.button.danger { background: var(--tomato); }
+.button.danger:hover { background: #a92c17; }
+dialog.wide { width: min(100% - 32px, 620px); }
+dialog h3 { margin: 20px 0 4px; font: 700 1.125rem var(--display); }
+.wallet-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.wallet-head .muted { color: var(--muted); }
+.tx-list { max-height: 340px; margin: 0 0 20px; overflow-y: auto; list-style: none; }
+.tx-list li { border-top: 1px solid var(--line); }
+.tx-list li:first-child { border-top: 0; }
+.tx.static { grid-template-columns: 44px minmax(0, 1fr) auto; margin: 0; padding: 12px 4px; border-radius: 0; }
+.tx.static:hover { background: none; }
+
 /* Detail transaksi */
 dialog {
     width: min(100% - 32px, 440px); padding: 28px; border: 0; border-radius: 24px;
@@ -215,6 +267,18 @@ dialog .message { margin-bottom: 16px; }
     .profile-head { flex-direction: column; align-items: flex-start; padding: 26px 22px; }
     .profile-wallet { padding: 16px 0 0; border-left: 0; border-top: 2px dashed rgb(255 255 255 / .4); text-align: left; }
     .profile-grid { grid-template-columns: 1fr; gap: 20px; }
+    .admin-head { flex-direction: column; align-items: flex-start; padding: 26px 22px; }
+    .stats { grid-template-columns: 1fr 1fr; gap: 12px; }
+    .stat { padding: 16px; }
+    .stat strong { font-size: 1.375rem; }
+    .admin-tools .tabs, .admin-tools form { flex-basis: 100%; }
+}
+
+/* Admin punya tiga tombol menu, jadi dipadatkan di layar sempit. */
+@media (max-width: 440px) {
+    .bar .brand img { width: 104px; }
+    .bar-actions .button-quiet { padding: 8px 10px; font-size: .9375rem; }
+    .stat strong { font-size: 1.125rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
