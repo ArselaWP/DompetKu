@@ -9,8 +9,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600..800&family=Figtree:wght@400;500;600;700&display=swap">
-    <link rel="stylesheet" href="/css/dompetku.css?v=4">
-    <script src="/js/dompetku.js?v=4" defer></script>
+    <link rel="stylesheet" href="/css/dompetku.css?v=5">
+    <script src="/js/dompetku.js?v=5" defer></script>
 </head>
 <body>
     <svg width="0" height="0" aria-hidden="true" class="sprite">
@@ -96,6 +96,7 @@
             <div class="bar">
                 <div class="brand"><img src="/images/logo.png" alt="DompetKu" width="1458" height="384"></div>
                 <nav class="bar-actions" aria-label="Menu">
+                    <button id="nav-admin" class="button-quiet" type="button" hidden>Admin</button>
                     <button id="nav-wallet" class="button-quiet" type="button" hidden>Dompet</button>
                     <button id="nav-profile" class="button-quiet" type="button">Profil</button>
                     <button id="logout" class="button-quiet" type="button">Keluar</button>
@@ -225,7 +226,96 @@
                 </form>
             </div>
         </main>
+
+        <main id="admin-view" class="dashboard" hidden>
+            <section class="admin-head">
+                <div>
+                    <p class="muted">Panel admin</p>
+                    <h1>Ringkasan DompetKu</h1>
+                </div>
+                <button id="admin-reload" class="button-quiet" type="button">Muat ulang</button>
+            </section>
+
+            <div id="admin-stats" class="stats" aria-live="polite"></div>
+
+            <section class="panel admin-panel">
+                <div class="admin-tools">
+                    <div class="tabs admin-tabs" role="tablist" aria-label="Data admin">
+                        <button role="tab" id="tab-users" data-kind="users" aria-controls="admin-list" aria-selected="true" type="button">Pengguna</button>
+                        <button role="tab" id="tab-wallets" data-kind="wallets" aria-controls="admin-list" aria-selected="false" tabindex="-1" type="button">Wallet</button>
+                    </div>
+                    <form id="admin-search" role="search" novalidate>
+                        <input name="search" type="search" maxlength="100" placeholder="Cari nama atau email" aria-label="Cari nama atau email" autocomplete="off">
+                    </form>
+                </div>
+
+                <div id="admin-list" role="tabpanel" aria-labelledby="tab-users">
+                    <p id="admin-error" class="message" role="alert"></p>
+                    <div class="table-wrap">
+                        <table class="admin-table">
+                            <thead id="admin-head"></thead>
+                            <tbody id="admin-rows"></tbody>
+                        </table>
+                    </div>
+                    <p id="admin-empty" class="empty" hidden>Tidak ada data yang cocok.</p>
+                    <div class="pager">
+                        <button id="admin-prev" class="button-quiet" type="button" disabled>Sebelumnya</button>
+                        <span id="admin-page"></span>
+                        <button id="admin-next" class="button-quiet" type="button" disabled>Berikutnya</button>
+                    </div>
+                </div>
+            </section>
+        </main>
     </div>
+
+    <dialog id="admin-user" aria-labelledby="admin-user-title">
+        <form id="admin-user-form" novalidate>
+            <div>
+                <h2 id="admin-user-title">Kelola pengguna</h2>
+                <p id="admin-user-meta" class="lead"></p>
+            </div>
+            <label>Nama
+                <input name="name" maxlength="255" required>
+            </label>
+            <label>Email
+                <input name="email" type="email" maxlength="255" required>
+            </label>
+            <label class="check">
+                <input name="is_active" type="checkbox">
+                <span>Akun aktif <small>Akun nonaktif tidak bisa masuk dan langsung keluar dari semua perangkat.</small></span>
+            </label>
+            <label class="check">
+                <input name="is_admin" type="checkbox">
+                <span>Akses admin</span>
+            </label>
+            <p id="admin-user-self" class="notice" hidden>Ini akunmu sendiri. Kamu tidak bisa menonaktifkan atau mencabut akses adminmu.</p>
+            <p class="message" role="alert"></p>
+            <div class="dialog-actions">
+                <button class="button-quiet" type="button" data-close>Tutup</button>
+                <button class="button" type="submit">Simpan</button>
+            </div>
+        </form>
+    </dialog>
+
+    <dialog id="admin-wallet" class="wide" aria-labelledby="admin-wallet-title">
+        <div class="wallet-head">
+            <div>
+                <p class="muted">Dompet <strong id="admin-wallet-id"></strong></p>
+                <h2 id="admin-wallet-title">Detail wallet</h2>
+                <p id="admin-wallet-owner" class="lead"></p>
+            </div>
+            <span id="admin-wallet-status" class="badge"></span>
+        </div>
+        <p id="admin-wallet-balance" class="detail-amount in"></p>
+        <p id="admin-wallet-message" class="message" role="alert"></p>
+        <h3>50 transaksi terakhir</h3>
+        <p id="admin-wallet-empty" class="empty" hidden>Belum ada transaksi.</p>
+        <ul id="admin-wallet-tx" class="tx-list"></ul>
+        <div class="dialog-actions">
+            <button class="button-quiet" type="button" data-close>Tutup</button>
+            <button id="admin-freeze" class="button" type="button"></button>
+        </div>
+    </dialog>
 
     <dialog id="detail" aria-labelledby="detail-title">
         <div class="detail-head">

@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "DompetKu API",
-    "description": "Koleksi uji API DompetKu (Laravel + Sanctum).\n\nJalankan folder secara berurutan dengan Collection Runner. Folder 1 membuat akun pengirim & penerima baru (email unik), membuat PIN, dan top up. Folder 3 menguji skenario PIN dan saldo pada transfer.\n\nUbah variabel base_url sesuai server (lokal: http://localhost:8000/api).",
+    "description": "Koleksi uji API DompetKu (Laravel + Sanctum).\n\nJalankan folder secara berurutan dengan Collection Runner. Folder 1 membuat akun pengirim & penerima baru (email unik), membuat PIN, dan top up. Folder 3 menguji skenario PIN dan saldo pada transfer. Folder 4 menguji API admin terhadap akun pengirim dari folder 1.\n\nFolder 4 butuh akun admin di database: jalankan `php artisan db:seed --class=AdminSeeder` (lokal) atau `docker compose exec app php artisan db:seed --class=AdminSeeder --force` (server).\n\nUbah variabel base_url sesuai server (lokal: http://localhost:8000/api).",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -13,7 +13,12 @@
     { "key": "receiver_email", "value": "" },
     { "key": "token", "value": "" },
     { "key": "wallet_id", "value": "" },
-    { "key": "receiver_wallet_id", "value": "" }
+    { "key": "receiver_wallet_id", "value": "" },
+    { "key": "sender_user_id", "value": "" },
+    { "key": "admin_email", "value": "admin@dompetku.test" },
+    { "key": "admin_password", "value": "password123" },
+    { "key": "admin_token", "value": "" },
+    { "key": "admin_user_id", "value": "" }
   ],
   "auth": {
     "type": "bearer",
@@ -90,7 +95,8 @@
                   "pm.test('Status 201', () => pm.response.to.have.status(201));",
                   "const data = pm.response.json().data;",
                   "pm.test('Akun baru belum punya PIN', () => pm.expect(data.user.has_pin).to.eql(false));",
-                  "pm.collectionVariables.set('wallet_id', data.user.wallet.id);"
+                  "pm.collectionVariables.set('wallet_id', data.user.wallet.id);",
+                  "pm.collectionVariables.set('sender_user_id', data.user.id);"
                 ]
               }
             }
@@ -469,6 +475,379 @@
             "method": "GET",
             "header": [{ "key": "Accept", "value": "application/json" }],
             "url": "{{base_url}}/transactions"
+          }
+        }
+      ]
+    },
+    {
+      "name": "4. Admin",
+      "description": "Butuh akun admin (AdminSeeder). Semua request di folder ini memakai {{admin_token}}, kecuali yang sengaja memakai token user biasa. Target pengujian adalah akun pengirim dari folder 1.",
+      "auth": {
+        "type": "bearer",
+        "bearer": [{ "key": "token", "value": "{{admin_token}}", "type": "string" }]
+      },
+      "item": [
+        {
+          "name": "Login Admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "const data = pm.response.json().data;",
+                  "pm.test('Akun ini admin', () => pm.expect(data.user.is_admin).to.eql(true));",
+                  "pm.collectionVariables.set('admin_token', data.token);",
+                  "pm.collectionVariables.set('admin_user_id', data.user.id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{admin_email}}\",\n  \"password\": \"{{admin_password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/login"
+          }
+        },
+        {
+          "name": "Endpoint Admin dengan Token User Biasa (ditolak 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+            },
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/admin/summary"
+          }
+        },
+        {
+          "name": "Ringkasan Dashboard",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Field ringkasan lengkap', () => pm.expect(pm.response.json().data).to.include.all.keys('users', 'active_users', 'wallets', 'frozen_wallets', 'total_balance', 'transactions_today', 'volume_today'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/admin/summary"
+          }
+        },
+        {
+          "name": "Cari Pengguna (email pengirim)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Tepat 1 pengguna ditemukan', () => pm.expect(pm.response.json().meta.total).to.eql(1));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/admin/users?search={{sender_email}}",
+            "description": "Tanpa ?search menampilkan semua pengguna (20 per halaman, tambahkan &page=2 untuk halaman berikutnya)."
+          }
+        },
+        {
+          "name": "Detail Pengguna",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('PIN tidak bocor di response', () => pm.expect(pm.response.json().data).to.not.have.property('pin'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/admin/users/{{sender_user_id}}"
+          }
+        },
+        {
+          "name": "Daftar Wallet",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/admin/wallets"
+          }
+        },
+        {
+          "name": "Detail Wallet + Transaksi Terakhir",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Ada daftar transaksi', () => pm.expect(pm.response.json().data.recent_transactions).to.be.an('array'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "url": "{{base_url}}/admin/wallets/{{wallet_id}}"
+          }
+        },
+        {
+          "name": "Bekukan Wallet Pengirim",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Wallet dibekukan', () => pm.expect(pm.response.json().message).to.eql('Wallet dibekukan'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_frozen\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/admin/wallets/{{wallet_id}}"
+          }
+        },
+        {
+          "name": "Top Up saat Wallet Beku (ditolak 423)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 423', () => pm.response.to.have.status(423));",
+                  "pm.test('Pesan wallet dibekukan', () => pm.expect(pm.response.json().message).to.eql('Wallet kamu sedang dibekukan admin'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": {
+              "type": "bearer",
+              "bearer": [{ "key": "token", "value": "{{token}}", "type": "string" }]
+            },
+            "method": "POST",
+            "header": [
+              { "key": "Accept", "value": "application/json" },
+              { "key": "Idempotency-Key", "value": "{{idempotency_key}}" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"amount\": 1000\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/wallets/topup"
+          }
+        },
+        {
+          "name": "Aktifkan Kembali Wallet",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('Wallet aktif lagi', () => pm.expect(pm.response.json().message).to.eql('Wallet diaktifkan kembali'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_frozen\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/admin/wallets/{{wallet_id}}"
+          }
+        },
+        {
+          "name": "Admin Menonaktifkan Diri Sendiri (ditolak 422)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('Error pada field user', () => pm.expect(pm.response.json().errors).to.have.property('user'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/admin/users/{{admin_user_id}}"
+          }
+        },
+        {
+          "name": "Nonaktifkan Pengirim",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('is_active false', () => pm.expect(pm.response.json().data.is_active).to.eql(false));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": false\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/admin/users/{{sender_user_id}}",
+            "description": "Semua token pengirim langsung dihapus (keluar dari semua perangkat)."
+          }
+        },
+        {
+          "name": "Login Pengirim saat Nonaktif (ditolak 403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 403', () => pm.response.to.have.status(403));",
+                  "pm.test('Pesan akun dinonaktifkan', () => pm.expect(pm.response.json().message).to.eql('Akun kamu dinonaktifkan. Hubungi admin.'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{sender_email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/login"
+          }
+        },
+        {
+          "name": "Aktifkan Kembali Pengirim",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('is_active true', () => pm.expect(pm.response.json().data.is_active).to.eql(true));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"is_active\": true\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/admin/users/{{sender_user_id}}"
+          }
+        },
+        {
+          "name": "Login Ulang Pengirim",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Status 200', () => pm.response.to.have.status(200));",
+                  "// Token lama dihapus saat dinonaktifkan, jadi simpan token baru.",
+                  "pm.collectionVariables.set('token', pm.response.json().data.token);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "auth": { "type": "noauth" },
+            "method": "POST",
+            "header": [{ "key": "Accept", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{sender_email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": { "raw": { "language": "json" } }
+            },
+            "url": "{{base_url}}/login"
           }
         }
       ]
