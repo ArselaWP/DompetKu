@@ -1,0 +1,13 @@
+services:
+  app:
+    image: mustikaningrum/dompetku:${DOMPETKU_IMAGE_TAG:-c28aacf}
+    ports: !override
+      - "80:8000"
+
+  db:
+    command: ["mysqld", "--performance-schema=OFF"]
+    environment:
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env}
+    healthcheck:
+      start_period: 180s
