@@ -332,6 +332,8 @@
         </form>
     </dialog>
 
+    <footer style="text-align:center;padding:16px">DompetKu v1.0.0</footer>
+
     <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
